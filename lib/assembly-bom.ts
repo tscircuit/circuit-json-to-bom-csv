@@ -5,7 +5,7 @@ import type {
   SourceGroup,
   SupplierName,
 } from "circuit-json"
-import { convertCircuitJsonToBomRows, type BomRow } from "./index"
+import { type BomRow, convertCircuitJsonToBomRows } from "./index"
 
 /** An explicit assembly item, a fallback PCB item, or a structural display group. */
 export interface AssemblyBomNode {
@@ -141,9 +141,12 @@ export const convertCircuitJsonToAssemblyBom = async ({
     if (!group) return
     if (seen.has(groupId)) throw new Error("Cycle in BOM group ancestry")
     seen.add(groupId)
+    const fallbackSubcircuitId = group.is_subcircuit
+      ? group.parent_subcircuit_id
+      : (group.parent_subcircuit_id ?? group.subcircuit_id)
     const parent = ensureGroup(
       group.parent_source_group_id ??
-        subcircuitGroups.get(group.parent_subcircuit_id ?? ""),
+        subcircuitGroups.get(fallbackSubcircuitId ?? ""),
       seen,
     )
     if (!group.is_subcircuit) return parent
@@ -169,10 +172,9 @@ export const convertCircuitJsonToAssemblyBom = async ({
     if (representedSources.has(sourceId)) continue
     const source = sources.get(sourceId)!
     const id = `component:${sourceId}`
-    const parent = ensureGroup(
-      source.source_group_id ??
-        subcircuitGroups.get(source.subcircuit_id ?? ""),
-    )
+    const parent =
+      ensureGroup(source.source_group_id) ??
+      ensureGroup(subcircuitGroups.get(source.subcircuit_id ?? ""))
     nodes.set(id, {
       id,
       kind: "pcb_component",
