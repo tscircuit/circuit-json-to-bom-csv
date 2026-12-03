@@ -2,18 +2,13 @@ import type {
   AnyCircuitElement,
   PcbComponent,
   SourceComponentBase,
-  SourceSimpleCapacitor,
-  SourceSimpleCrystal,
-  SourceSimpleInductor,
-  SourceSimpleResistor,
-  SupplierName,
 } from "circuit-json"
-// @ts-ignore
-import { formatSI } from "format-si-prefix"
-
 import Papa from "papaparse"
+import { formatSourceComponentBomRating } from "./format-source-component-bom-rating"
 import { isBareMountingHole } from "./is-bare-mounting-hole"
+import { resolveSupplierPartNumberColumns } from "./resolve-supplier-part-number-columns"
 import { sanitizeCsvText } from "./sanitize-csv-text"
+import { trimText } from "./trim-text"
 
 type SupplierPartNumberColumn = "JLCPCB Part #"
 
@@ -45,41 +40,6 @@ interface ResolvedPart {
   }>
   extra_columns?: Record<string, string>
 }
-
-const trimText = (value: string | undefined): string => value?.trim() ?? ""
-
-const getFirstSupplierPartNumber = (
-  supplierPartNumbers: string[] | undefined,
-): string =>
-  supplierPartNumbers
-    ?.map((supplierPartNumber) =>
-      trimText(supplierPartNumber).replace(/\s+/g, ""),
-    )
-    .find(Boolean) ?? ""
-
-const trimColumnValues = <T extends string>(
-  columns: Partial<Record<T, string>> | undefined,
-): Partial<Record<T, string>> | undefined => {
-  if (!columns) return undefined
-
-  return Object.fromEntries(
-    Object.entries(columns).map(([key, value]) => [
-      trimText(key),
-      trimText(value as string | undefined),
-    ]),
-  ) as Partial<Record<T, string>>
-}
-
-const getManufacturerPartNumberComment = (
-  pairs: ResolvedPart["manufacturer_mpn_pairs"],
-): string => pairs?.map(({ mpn }) => trimText(mpn)).find(Boolean) ?? ""
-
-const getJlcpcbPartNumber = (
-  columns: BomRow["supplier_part_number_columns"],
-): string => trimText(columns?.["JLCPCB Part #"])
-
-const isTestPoint = (source_component: SourceComponentBase): boolean =>
-  source_component.ftype === "simple_test_point"
 
 // HEADERS FROM DIFFERENT bom.csv FILES
 // Comment Designator Footprint "JLCPCB Part #(optional)"
@@ -114,7 +74,7 @@ export const convertCircuitJsonToBomRows = async ({
     ) as any
 
     if (!source_component) continue
-    if (isTestPoint(source_component)) continue
+    if (source_component.ftype === "simple_test_point") continue
 
     const part_info: Partial<ResolvedPart> =
       (await resolvePart?.({ pcb_component: elm, source_component })) ?? {}
@@ -134,52 +94,30 @@ export const convertCircuitJsonToBomRows = async ({
     )
       continue
 
-    let value = ""
-
-    if (source_component.ftype === "simple_resistor")
-      value = si((source_component as SourceSimpleResistor).resistance)
-    if (source_component.ftype === "simple_capacitor")
-      value = si((source_component as SourceSimpleCapacitor).capacitance)
-    if (source_component.ftype === "simple_inductor")
-      value = si((source_component as SourceSimpleInductor).inductance)
-    if (source_component.ftype === "simple_crystal")
-      value = si((source_component as SourceSimpleCrystal).frequency)
-
-    if (source_component.ftype === "simple_fuse") {
-      const fuse = source_component as Extract<
-        AnyCircuitElement,
-        { ftype: "simple_fuse" }
-      >
-      value = `${fuse.current_rating_amps}A / ${fuse.voltage_rating_volts}V`
-    }
+    const componentBomRating = trimText(
+      formatSourceComponentBomRating(source_component),
+    )
 
     const comment =
-      getManufacturerPartNumberComment(part_info.manufacturer_mpn_pairs) ||
-      trimText(source_component.manufacturer_part_number)
+      part_info.manufacturer_mpn_pairs
+        ?.map(({ mpn }) => trimText(mpn))
+        .find(Boolean) || trimText(source_component.manufacturer_part_number)
 
     const isDoNotPlace = Boolean(
       (elm as PcbComponent & { do_not_place?: boolean }).do_not_place,
     )
 
-    const sourceSupplierPartNumberColumns =
-      source_component.supplier_part_numbers
-        ? convertSupplierPartNumbersIntoColumns(
-            source_component.supplier_part_numbers,
-          )
-        : undefined
-    const resolvedSupplierPartNumberColumns = trimColumnValues(
-      part_info.supplier_part_number_columns,
-    )
-    const supplier_part_number_columns = isDoNotPlace
-      ? undefined
-      : getJlcpcbPartNumber(resolvedSupplierPartNumberColumns)
-        ? resolvedSupplierPartNumberColumns
-        : sourceSupplierPartNumberColumns
-    const jlcpcbPartNumber = getJlcpcbPartNumber(supplier_part_number_columns)
+    const {
+      supplierPartNumberColumns: supplier_part_number_columns,
+      jlcpcbPartNumber,
+    } = resolveSupplierPartNumberColumns({
+      sourceSupplierPartNumbers: source_component.supplier_part_numbers,
+      resolvedColumns: part_info.supplier_part_number_columns,
+      isDoNotPlace,
+    })
     const footprint = trimText(
       part_info.footprint || cad_component?.footprinter_string || "",
     )
-    const trimmedValue = trimText(value)
 
     bom.push({
       ...(includeSourceIds && {
@@ -187,8 +125,10 @@ export const convertCircuitJsonToBomRows = async ({
       }),
       // TODO, use designator from source_component when it's introduced
       designator: trimText(source_component.name ?? elm.pcb_component_id),
-      comment: trimText(isDoNotPlace ? "DNP" : comment || trimmedValue),
-      value: trimText(isDoNotPlace ? "DNP" : trimmedValue || jlcpcbPartNumber),
+      comment: trimText(isDoNotPlace ? "DNP" : comment || componentBomRating),
+      value: trimText(
+        isDoNotPlace ? "DNP" : componentBomRating || jlcpcbPartNumber,
+      ),
       footprint: trimText(footprint || jlcpcbPartNumber),
       supplier_part_number_columns,
     })
@@ -200,22 +140,6 @@ export const convertCircuitJsonToBomRows = async ({
 export { convertCircuitJsonToAssemblyBom } from "./assembly-bom"
 export type { AssemblyBomNode } from "./assembly-bom"
 
-function convertSupplierPartNumbersIntoColumns(
-  supplier_part_numbers: Partial<Record<SupplierName, string[]>> | undefined,
-): BomRow["supplier_part_number_columns"] {
-  const partNumber =
-    getFirstSupplierPartNumber(supplier_part_numbers?.lcsc) ||
-    getFirstSupplierPartNumber(supplier_part_numbers?.jlcpcb)
-
-  return partNumber ? { "JLCPCB Part #": partNumber } : {}
-}
-
-function si(v: string | number | undefined | null) {
-  if (v === null || v === undefined) return ""
-  if (typeof v === "string") return v
-  return formatSI(v)
-}
-
 export const convertBomRowsToCsv = (bom_rows: BomRow[]): string => {
   const csv_data = bom_rows.map((row) => {
     const supplier_part_number_columns = row.supplier_part_number_columns
@@ -226,8 +150,8 @@ export const convertBomRowsToCsv = (bom_rows: BomRow[]): string => {
       ]),
     )
 
-    const jlcpcbPartNumber = getJlcpcbPartNumber(
-      row.supplier_part_number_columns,
+    const jlcpcbPartNumber = trimText(
+      row.supplier_part_number_columns?.["JLCPCB Part #"],
     )
 
     return {
