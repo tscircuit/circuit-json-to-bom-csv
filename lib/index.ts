@@ -6,6 +6,7 @@ import type {
   SourceSimpleCrystal,
   SourceSimpleInductor,
   SourceSimpleResistor,
+  SourceSimpleResonator,
   SupplierName,
 } from "circuit-json"
 // @ts-ignore
@@ -144,6 +145,8 @@ export const convertCircuitJsonToBomRows = async ({
       value = si((source_component as SourceSimpleInductor).inductance)
     if (source_component.ftype === "simple_crystal")
       value = si((source_component as SourceSimpleCrystal).frequency)
+    if (source_component.ftype === "simple_resonator")
+      value = si((source_component as SourceSimpleResonator).frequency)
 
     if (source_component.ftype === "simple_fuse") {
       const fuse = source_component as Extract<
