@@ -150,7 +150,10 @@ export const convertCircuitJsonToBomRows = async ({
         AnyCircuitElement,
         { ftype: "simple_fuse" }
       >
-      value = `${fuse.current_rating_amps}A / ${fuse.voltage_rating_volts}V`
+      value = formatFuseRatings(
+        fuse.current_rating_amps,
+        fuse.voltage_rating_volts,
+      )
     }
 
     const comment =
@@ -208,6 +211,26 @@ function convertSupplierPartNumbersIntoColumns(
     getFirstSupplierPartNumber(supplier_part_numbers?.jlcpcb)
 
   return partNumber ? { "JLCPCB Part #": partNumber } : {}
+}
+
+function formatFuseRatings(
+  currentRatingAmps: number | undefined | null,
+  voltageRatingVolts: number | undefined | null,
+): string {
+  const parts: string[] = []
+  if (
+    typeof currentRatingAmps === "number" &&
+    Number.isFinite(currentRatingAmps)
+  ) {
+    parts.push(`${currentRatingAmps}A`)
+  }
+  if (
+    typeof voltageRatingVolts === "number" &&
+    Number.isFinite(voltageRatingVolts)
+  ) {
+    parts.push(`${voltageRatingVolts}V`)
+  }
+  return parts.join(" / ")
 }
 
 function si(v: string | number | undefined | null) {
