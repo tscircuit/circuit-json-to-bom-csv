@@ -106,14 +106,14 @@ export const convertCircuitJsonToBomRows = async ({
       (e) =>
         e.type === "source_component" &&
         e.source_component_id === elm.source_component_id,
-    ) as any as SourceComponentBase
+    )
     const cad_component = circuitJson.find(
       (e) =>
         e.type === "cad_component" &&
         e.pcb_component_id === elm.pcb_component_id,
     ) as any
 
-    if (!source_component) continue
+    if (source_component?.type !== "source_component") continue
     if (isTestPoint(source_component)) continue
 
     const part_info: Partial<ResolvedPart> =
@@ -144,6 +144,9 @@ export const convertCircuitJsonToBomRows = async ({
       value = si((source_component as SourceSimpleInductor).inductance)
     if (source_component.ftype === "simple_crystal")
       value = si((source_component as SourceSimpleCrystal).frequency)
+
+    if (source_component.ftype === "simple_transistor")
+      value = source_component.transistor_type?.toUpperCase() ?? ""
 
     if (source_component.ftype === "simple_fuse") {
       const fuse = source_component as Extract<
