@@ -12,7 +12,11 @@ import type {
 import { formatSI } from "format-si-prefix"
 
 import Papa from "papaparse"
-import { isBareMountingHole } from "./is-bare-mounting-hole"
+import {
+  type BareMountingHoleIndex,
+  createBareMountingHoleIndex,
+  isBareMountingHole,
+} from "./is-bare-mounting-hole"
 import { sanitizeCsvText } from "./sanitize-csv-text"
 
 type SupplierPartNumberColumn = "JLCPCB Part #"
@@ -81,6 +85,43 @@ const getJlcpcbPartNumber = (
 const isTestPoint = (source_component: SourceComponentBase): boolean =>
   source_component.ftype === "simple_test_point"
 
+interface BomElementLookup {
+  sourceComponentById: Map<string | undefined, SourceComponentBase>
+  cadComponentByPcbComponentId: Map<string | undefined, AnyCircuitElement>
+}
+
+/**
+ * Indexes source and CAD components once so each PCB component resolves its
+ * related elements in O(1) instead of scanning the whole Circuit JSON.
+ * Duplicate ids keep the first element, matching Array.find semantics.
+ */
+const createBomElementLookup = (
+  circuitJson: AnyCircuitElement[],
+): BomElementLookup => {
+  const sourceComponentById = new Map<string | undefined, SourceComponentBase>()
+  const cadComponentByPcbComponentId = new Map<
+    string | undefined,
+    AnyCircuitElement
+  >()
+
+  for (const element of circuitJson) {
+    if (element.type === "source_component") {
+      if (!sourceComponentById.has(element.source_component_id)) {
+        sourceComponentById.set(
+          element.source_component_id,
+          element as any as SourceComponentBase,
+        )
+      }
+    } else if (element.type === "cad_component") {
+      if (!cadComponentByPcbComponentId.has(element.pcb_component_id)) {
+        cadComponentByPcbComponentId.set(element.pcb_component_id, element)
+      }
+    }
+  }
+
+  return { sourceComponentById, cadComponentByPcbComponentId }
+}
+
 // HEADERS FROM DIFFERENT bom.csv FILES
 // Comment Designator Footprint "JLCPCB Part #(optional)"
 // Designator Value Footprint Populate MPN Manufacturer MPN Manufacturer MPN Manufacturer MPN Manufacturer MPN Manufacturer
@@ -98,19 +139,19 @@ export const convertCircuitJsonToBomRows = async ({
   }) => Promise<ResolvedPart | null>
 }): Promise<BomRow[]> => {
   const bom: BomRow[] = []
+  let elementLookup: BomElementLookup | undefined
+  let bareMountingHoleIndex: BareMountingHoleIndex | undefined
   for (const elm of circuitJson) {
     if (elm.type !== "pcb_component") continue
     if (elm.do_not_place) continue
 
-    const source_component = circuitJson.find(
-      (e) =>
-        e.type === "source_component" &&
-        e.source_component_id === elm.source_component_id,
+    if (!elementLookup) elementLookup = createBomElementLookup(circuitJson)
+    const { sourceComponentById, cadComponentByPcbComponentId } = elementLookup
+    const source_component = sourceComponentById.get(
+      elm.source_component_id,
     ) as any as SourceComponentBase
-    const cad_component = circuitJson.find(
-      (e) =>
-        e.type === "cad_component" &&
-        e.pcb_component_id === elm.pcb_component_id,
+    const cad_component = cadComponentByPcbComponentId.get(
+      elm.pcb_component_id,
     ) as any
 
     if (!source_component) continue
@@ -128,11 +169,12 @@ export const convertCircuitJsonToBomRows = async ({
         ) ||
         part_info.manufacturer_mpn_pairs?.some(({ mpn }) => trimText(mpn)),
     )
-    if (
-      !hasResolvedPart &&
-      isBareMountingHole(circuitJson, source_component, elm)
-    )
-      continue
+    if (!hasResolvedPart) {
+      if (!bareMountingHoleIndex)
+        bareMountingHoleIndex = createBareMountingHoleIndex(circuitJson)
+      if (isBareMountingHole(source_component, elm, bareMountingHoleIndex))
+        continue
+    }
 
     let value = ""
 
