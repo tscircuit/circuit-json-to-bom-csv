@@ -12,7 +12,11 @@ import type {
 import { formatSI } from "format-si-prefix"
 
 import Papa from "papaparse"
-import { isBareMountingHole } from "./is-bare-mounting-hole"
+import {
+  type BareMountingHoleIndex,
+  createBareMountingHoleIndex,
+  isBareMountingHole,
+} from "./is-bare-mounting-hole"
 import { sanitizeCsvText } from "./sanitize-csv-text"
 
 type SupplierPartNumberColumn = "JLCPCB Part #"
@@ -98,6 +102,7 @@ export const convertCircuitJsonToBomRows = async ({
   }) => Promise<ResolvedPart | null>
 }): Promise<BomRow[]> => {
   const bom: BomRow[] = []
+  let bareMountingHoleIndex: BareMountingHoleIndex | undefined
   for (const elm of circuitJson) {
     if (elm.type !== "pcb_component") continue
     if (elm.do_not_place) continue
@@ -128,11 +133,14 @@ export const convertCircuitJsonToBomRows = async ({
         ) ||
         part_info.manufacturer_mpn_pairs?.some(({ mpn }) => trimText(mpn)),
     )
-    if (
-      !hasResolvedPart &&
-      isBareMountingHole(circuitJson, source_component, elm)
-    )
-      continue
+    if (!hasResolvedPart) {
+      if (!bareMountingHoleIndex) {
+        bareMountingHoleIndex = createBareMountingHoleIndex(circuitJson)
+      }
+      if (isBareMountingHole(source_component, elm, bareMountingHoleIndex)) {
+        continue
+      }
+    }
 
     let value = ""
 
