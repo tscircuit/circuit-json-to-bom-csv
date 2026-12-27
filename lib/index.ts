@@ -145,6 +145,14 @@ export const convertCircuitJsonToBomRows = async ({
     if (source_component.ftype === "simple_crystal")
       value = si((source_component as SourceSimpleCrystal).frequency)
 
+    if (source_component.ftype === "simple_led") {
+      const led = source_component as Extract<
+        AnyCircuitElement,
+        { ftype: "simple_led" }
+      >
+      value = led.color || led.wavelength || ""
+    }
+
     if (source_component.ftype === "simple_fuse") {
       const fuse = source_component as Extract<
         AnyCircuitElement,
