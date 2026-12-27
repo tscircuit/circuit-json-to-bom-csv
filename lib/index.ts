@@ -254,9 +254,9 @@ export const convertBomRowsToCsv = (bom_rows: BomRow[]): string => {
     }
   }
 
-  return Papa.unparse(csv_data, {
-    columns: columnHeaders,
-    newline: "\r\n",
-    quotes: true,
-  })
+  // Papa returns "" for an empty array even when columns are given.
+  return Papa.unparse(
+    { fields: columnHeaders, data: csv_data },
+    { columns: columnHeaders, newline: "\r\n", quotes: true },
+  )
 }
