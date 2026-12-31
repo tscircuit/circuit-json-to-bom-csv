@@ -4,7 +4,7 @@ import type {
   PcbComponent,
   SourceComponentBase,
 } from "circuit-json"
-import { convertCircuitJsonToBomRows } from "../lib"
+import { convertBomRowsToCsv, convertCircuitJsonToBomRows } from "../lib"
 
 const resistorCircuit = (
   supplier_part_numbers: SourceComponentBase["supplier_part_numbers"],
@@ -54,5 +54,23 @@ test("falls back to source supplier part numbers when resolver columns are blank
 
   expect(bomRows[0]?.supplier_part_number_columns?.["JLCPCB Part #"]).toBe(
     "C12345",
+  )
+})
+
+test("trims JLCPCB Part # column keys before applying CSV fallbacks", () => {
+  const csv = convertBomRowsToCsv([
+    {
+      designator: "U1",
+      comment: "MCU",
+      value: "",
+      footprint: "",
+      supplier_part_number_columns: {
+        " JLCPCB Part # ": " C12345 ",
+      },
+    },
+  ])
+
+  expect(csv).toBe(
+    '"Designator","Comment","Value","Footprint","JLCPCB Part #"\r\n"U1","MCU","C12345","C12345","C12345"',
   )
 })

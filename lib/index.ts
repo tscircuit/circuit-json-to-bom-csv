@@ -218,17 +218,17 @@ function si(v: string | number | undefined | null) {
 
 export const convertBomRowsToCsv = (bom_rows: BomRow[]): string => {
   const csv_data = bom_rows.map((row) => {
-    const supplier_part_number_columns = row.supplier_part_number_columns
+    const supplier_part_number_columns = trimColumnValues(
+      row.supplier_part_number_columns,
+    )
     const sanitized_supplier_part_number_columns = Object.fromEntries(
       Object.entries(supplier_part_number_columns || {}).map(([key, value]) => [
-        sanitizeCsvText(trimText(key)),
-        sanitizeCsvText(trimText(value)),
+        sanitizeCsvText(key),
+        sanitizeCsvText(value),
       ]),
     )
 
-    const jlcpcbPartNumber = getJlcpcbPartNumber(
-      row.supplier_part_number_columns,
-    )
+    const jlcpcbPartNumber = getJlcpcbPartNumber(supplier_part_number_columns)
 
     return {
       Designator: sanitizeCsvText(trimText(row.designator)),
